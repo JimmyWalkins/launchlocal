@@ -132,10 +132,28 @@ console.log("-- AI GBP pack");
 const gbp = json(await dispatch("POST", "/api/gbp", { leadId: lead.id })).pack;
 check("AI GBP pack", gbp?.source === "ai" && gbp.checklist.length >= 5, `${gbp?.checklist?.length} steps, source=${gbp?.source}`);
 
-console.log("-- email channel (preview send, no SMTP)");
-const mail = await dispatch("POST", "/api/agent/email", { leadId: lead.id, from: "owner@example.com", text: "Is the $497 one-time or monthly?" });
+console.log("-- live channels");
+const { sendEmail, sendSms } = await import("../src/lib/notify.ts");
+const liveEmailTo = process.env.LIVE_EMAIL_TO || process.env.SMTP_FROM || "";
+if (liveEmailTo && process.env.SMTP_HOST) {
+  const direct = await sendEmail(liveEmailTo, "Launch Local 661 — live channel test", "Live SMTP test from the Launch Local agent pipeline. If this arrived in your inbox, the email channel is live: drip emails, monthly reports, and lead notifications all really send now.");
+  check("live SMTP send", direct.ok === true, `${direct.provider}: ${direct.detail}`);
+} else {
+  console.log("  SKIP live SMTP send (set SMTP_HOST + SMTP_FROM in .env, or LIVE_EMAIL_TO for a different recipient)");
+}
+const mail = await dispatch("POST", "/api/agent/email", { leadId: lead.id, from: liveEmailTo || "owner@example.com", text: "Is the $497 one-time or monthly?" });
 const m = json(mail);
 check("email channel live reply", mail.statusCode === 200 && (m.reply ?? "").length > 10, JSON.stringify(m.reply ?? "").slice(0, 90));
+if (liveEmailTo && process.env.SMTP_HOST) check("agent email delivered via SMTP", m.sent?.ok === true, `${m.sent?.provider}: ${m.sent?.detail}`);
+console.log(`  Jamie: ${(m.reply ?? "").slice(0, 140)}`);
+
+console.log("-- SMS channel");
+if (process.env.TWILIO_ACCOUNT_SID && process.env.TWILIO_AUTH_TOKEN && process.env.TWILIO_FROM && process.env.LIVE_SMS_TO) {
+  const sms = await sendSms(process.env.LIVE_SMS_TO, "Launch Local 661 — live SMS channel test. Reply STOP to opt out anytime.");
+  check("live Twilio send", sms.ok === true, `${sms.provider}: ${sms.detail}`);
+} else {
+  console.log("  SKIP live SMS send (needs TWILIO_ACCOUNT_SID/TWILIO_AUTH_TOKEN/TWILIO_FROM + LIVE_SMS_TO set to your own number)");
+}
 
 storeLib.resetStore();
 console.log("======================================================================");
